@@ -16,7 +16,6 @@ const getDayName = (date) => {
     return date.toLocaleString('de-DE', { weekday: 'long' });
 };
 
-// NEUE Hilfsfunktion, um Datum für Titel zu formatieren (z.B. 06.10.2025)
 const formatDateForTitle = (date) => {
     return date.toLocaleDateString('de-DE', {
         day: '2-digit',
@@ -41,14 +40,10 @@ app.get('/view', async (req, res) => {
         await untis.login();
         console.log('Login erfolgreich.');
 
-        // --- Hinzufügen der neuen Kurs-ID ---
-        const subjectIds = [13190, 13185, 14079, 21950, 13684]; // ID 13684 hinzugefügt
+        const subjectIds = [13190, 13185, 14079, 21950, 13684];
 
-        // --- Wochen-Navigation implementieren ---
         const weekOffset = parseInt(req.query.weekOffset || '0', 10);
-
         const today = new Date();
-        // Verschiebe das Datum um die entsprechende Anzahl an Wochen
         today.setDate(today.getDate() + (weekOffset * 7));
         
         const dayOfWeek = today.getDay();
@@ -57,12 +52,14 @@ app.get('/view', async (req, res) => {
         const monday = new Date(today);
         monday.setDate(today.getDate() + offsetToMonday);
         
-        const friday = new Date(monday);
-        friday.setDate(monday.getDate() + 4);
+        // --- GEÄNDERT: Zeitraum bis Samstag (statt Freitag) ---
+        const saturday = new Date(monday);
+        saturday.setDate(monday.getDate() + 5); // +5 für Samstag
         
-        console.log(`Rufe Stundenpläne für den Zeitraum ${monday.toISOString().split('T')[0]} bis ${friday.toISOString().split('T')[0]} ab...`);
+        console.log(`Rufe Stundenpläne für den Zeitraum ${monday.toISOString().split('T')[0]} bis ${saturday.toISOString().split('T')[0]} ab...`);
 
-        const promises = subjectIds.map(id => untis.getTimetableForRange(monday, friday, id, 3));
+        // --- GEÄNDERT: Abfrage bis Samstag ---
+        const promises = subjectIds.map(id => untis.getTimetableForRange(monday, saturday, id, 3));
         const results = await Promise.allSettled(promises);
         
         const allLessons = [];
@@ -77,8 +74,9 @@ app.get('/view', async (req, res) => {
         allLessons.sort((a, b) => a.startTime - b.startTime);
         console.log(`Insgesamt ${allLessons.length} Stunden in dieser Woche gefunden und verarbeitet.`);
         
+        // --- GEÄNDERT: `schedule`-Objekt um Samstag erweitert ---
         const schedule = {
-            Montag: [], Dienstag: [], Mittwoch: [], Donnerstag: [], Freitag: [],
+            Montag: [], Dienstag: [], Mittwoch: [], Donnerstag: [], Freitag: [], Samstag: []
         };
         
         for (const lesson of allLessons) {
@@ -96,19 +94,14 @@ app.get('/view', async (req, res) => {
             }
         }
         
-        // --- Links für die Navigations-Knöpfe erstellen ---
         const baseParams = new URLSearchParams(req.query);
-        
         baseParams.set('weekOffset', (weekOffset - 1).toString());
         const prevLink = `/view?${baseParams.toString()}`;
-        
         baseParams.set('weekOffset', '0');
         const currentLink = `/view?${baseParams.toString()}`;
-
         baseParams.set('weekOffset', (weekOffset + 1).toString());
         const nextLink = `/view?${baseParams.toString()}`;
 
-        // --- HTML-Generierung ---
         let html = `
             <!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Stundenplan</title>
             <style>
@@ -125,7 +118,7 @@ app.get('/view', async (req, res) => {
                 .lesson span { color: #555; display: block; font-size: 0.9em; margin-top: 4px; }
             </style></head><body>
             <h1>Stundenplan</h1>
-            <p class="date-range">Woche vom ${formatDateForTitle(monday)} bis ${formatDateForTitle(friday)}</p>
+            <p class="date-range">Woche vom ${formatDateForTitle(monday)} bis ${formatDateForTitle(saturday)}</p>
             <div class="navigation">
                 <a href="${prevLink}" class="nav-button">⬅️ Letzte Woche</a>
                 <a href="${currentLink}" class="nav-button">Aktuelle Woche</a>
@@ -155,10 +148,9 @@ app.get('/view', async (req, res) => {
 });
 
 // ----------------------------------------------------------------------------------
-// Original-Route für den ICS-Download (/)
+// Original-Route für den ICS-Download (/) - Unverändert
 // ----------------------------------------------------------------------------------
 app.get('/', async (req, res) => {
-    // Dieser Block ist unverändert und funktioniert weiterhin
     try {
         const { server, school, username, password, subjectId } = req.query;
         if (!server && !school && !username && !password) { return res.redirect('https://github.com/tschuerti/icsuntis'); }

@@ -13,8 +13,18 @@ const formatTime = (time) => {
 };
 
 const getDayName = (date) => {
-    return date.toLocaleDateString('de-DE', { weekday: 'long' });
+    return date.toLocaleString('de-DE', { weekday: 'long' });
 };
+
+// NEUE Hilfsfunktion, um Datum für Titel zu formatieren (z.B. 06.10.2025)
+const formatDateForTitle = (date) => {
+    return date.toLocaleDateString('de-DE', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+    });
+};
+
 
 // ----------------------------------------------------------------------------------
 // Route zur Anzeige des Stundenplans in HTML (/view)
@@ -31,8 +41,16 @@ app.get('/view', async (req, res) => {
         await untis.login();
         console.log('Login erfolgreich.');
 
-        const subjectIds = [13190, 13185, 14079, 21950];
+        // --- Hinzufügen der neuen Kurs-ID ---
+        const subjectIds = [13190, 13185, 14079, 21950, 13684]; // ID 13684 hinzugefügt
+
+        // --- Wochen-Navigation implementieren ---
+        const weekOffset = parseInt(req.query.weekOffset || '0', 10);
+
         const today = new Date();
+        // Verschiebe das Datum um die entsprechende Anzahl an Wochen
+        today.setDate(today.getDate() + (weekOffset * 7));
+        
         const dayOfWeek = today.getDay();
         const offsetToMonday = (dayOfWeek === 0) ? -6 : 1 - dayOfWeek;
         
@@ -77,18 +95,43 @@ app.get('/view', async (req, res) => {
                 });
             }
         }
+        
+        // --- Links für die Navigations-Knöpfe erstellen ---
+        const baseParams = new URLSearchParams(req.query);
+        
+        baseParams.set('weekOffset', (weekOffset - 1).toString());
+        const prevLink = `/view?${baseParams.toString()}`;
+        
+        baseParams.set('weekOffset', '0');
+        const currentLink = `/view?${baseParams.toString()}`;
 
+        baseParams.set('weekOffset', (weekOffset + 1).toString());
+        const nextLink = `/view?${baseParams.toString()}`;
+
+        // --- HTML-Generierung ---
         let html = `
             <!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Stundenplan</title>
             <style>
                 body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #f4f4f9; color: #333; margin: 0; padding: 20px; }
-                h1 { text-align: center; color: #4a4a4a; } .timetable { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; }
+                h1 { text-align: center; color: #4a4a4a; margin-bottom: 5px; } .date-range { text-align: center; color: #666; font-size: 1.2em; margin-top: 0; margin-bottom: 20px; }
+                .navigation { display: flex; justify-content: center; gap: 15px; margin-bottom: 30px; }
+                .nav-button { display: inline-block; padding: 10px 20px; background-color: #007bff; color: white; text-decoration: none; border-radius: 5px; font-weight: bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: background-color 0.2s; }
+                .nav-button:hover { background-color: #0056b3; }
+                .timetable { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; }
                 .day-column { flex: 1; min-width: 280px; background-color: #fff; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); padding: 15px; }
                 .day-column h2 { text-align: center; color: #0056b3; border-bottom: 2px solid #e0e0e0; padding-bottom: 10px; margin-top: 0; }
                 .lesson { border: 1px solid #ddd; border-left: 5px solid #007bff; border-radius: 5px; padding: 10px; margin-bottom: 10px; background-color: #f9f9f9; }
                 .lesson strong { font-size: 1.1em; color: #333; } .lesson em { color: #0056b3; font-style: normal; font-weight: bold; }
                 .lesson span { color: #555; display: block; font-size: 0.9em; margin-top: 4px; }
-            </style></head><body><h1>Stundenplan für die aktuelle Woche</h1><div class="timetable">
+            </style></head><body>
+            <h1>Stundenplan</h1>
+            <p class="date-range">Woche vom ${formatDateForTitle(monday)} bis ${formatDateForTitle(friday)}</p>
+            <div class="navigation">
+                <a href="${prevLink}" class="nav-button">⬅️ Letzte Woche</a>
+                <a href="${currentLink}" class="nav-button">Aktuelle Woche</a>
+                <a href="${nextLink}" class="nav-button">Nächste Woche ➡️</a>
+            </div>
+            <div class="timetable">
         `;
 
         for (const day of Object.keys(schedule)) {
@@ -115,14 +158,11 @@ app.get('/view', async (req, res) => {
 // Original-Route für den ICS-Download (/)
 // ----------------------------------------------------------------------------------
 app.get('/', async (req, res) => {
+    // Dieser Block ist unverändert und funktioniert weiterhin
     try {
         const { server, school, username, password, subjectId } = req.query;
-        if (!server && !school && !username && !password) {
-            return res.redirect('https://github.com/tschuerti/icsuntis');
-        }
-        if (!server || !school || !username || !password) {
-            return res.status(400).send('Missing connection data');
-        }
+        if (!server && !school && !username && !password) { return res.redirect('https://github.com/tschuerti/icsuntis'); }
+        if (!server || !school || !username || !password) { return res.status(400).send('Missing connection data');}
         const untis = new WebUntis(school, username, password, server);
         await untis.login();
         const startDate = new Date();
@@ -139,13 +179,9 @@ app.get('/', async (req, res) => {
             .filter(lesson => lesson.code !== 'cancelled')
             .map(lesson => {
                 const dateStr = lesson.date.toString();
-                const year = parseInt(dateStr.slice(0, 4));
-                const month = parseInt(dateStr.slice(4, 6));
-                const day = parseInt(dateStr.slice(6, 8));
-                const startHour = Math.floor(lesson.startTime / 100);
-                const startMinute = lesson.startTime % 100;
-                const endHour = Math.floor(lesson.endTime / 100);
-                const endMinute = lesson.endTime % 100;
+                const year = parseInt(dateStr.slice(0, 4)); const month = parseInt(dateStr.slice(4, 6)); const day = parseInt(dateStr.slice(6, 8));
+                const startHour = Math.floor(lesson.startTime / 100); const startMinute = lesson.startTime % 100;
+                const endHour = Math.floor(lesson.endTime / 100); const endMinute = lesson.endTime % 100;
                 return {
                     start: [year, month, day, startHour, startMinute],
                     end: [year, month, day, endHour, endMinute],

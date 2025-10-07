@@ -152,6 +152,8 @@ app.get('/', async (req, res) => {
         const prevLink = `/?weekOffset=${weekOffset - 1}`;
         const currentLink = `/?weekOffset=0`;
         const nextLink = `/?weekOffset=${weekOffset + 1}`;
+        const prevFourWeeksLink = `/?weekOffset=${weekOffset - 4}`;
+        const nextFourWeeksLink = `/?weekOffset=${weekOffset + 4}`;
 
         let html = `
             <!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Stundenplan</title>
@@ -175,9 +177,11 @@ app.get('/', async (req, res) => {
             <h1>Stundenplan</h1>
             <p class="date-range">Woche vom ${formatDateForTitle(monday)} bis ${formatDateForTitle(saturday)}</p>
             <div class="navigation">
+                <a href="${prevFourWeeksLink}" class="nav-button">⏪ 4 Wochen zurück</a>
                 <a href="${prevLink}" class="nav-button">⬅️ Letzte Woche</a>
                 <a href="${currentLink}" class="nav-button">Aktuelle Woche</a>
                 <a href="${nextLink}" class="nav-button">Nächste Woche ➡️</a>
+                <a href="${nextFourWeeksLink}" class="nav-button">4 Wochen vor ⏩</a>
                 <a href="/download" class="nav-button download">ICS-Kalender 📅</a>
             </div>
             <div class="timetable">

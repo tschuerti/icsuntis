@@ -52,13 +52,11 @@ app.get('/view', async (req, res) => {
         const monday = new Date(today);
         monday.setDate(today.getDate() + offsetToMonday);
         
-        // --- GEÄNDERT: Zeitraum bis Samstag (statt Freitag) ---
         const saturday = new Date(monday);
-        saturday.setDate(monday.getDate() + 5); // +5 für Samstag
+        saturday.setDate(monday.getDate() + 5);
         
         console.log(`Rufe Stundenpläne für den Zeitraum ${monday.toISOString().split('T')[0]} bis ${saturday.toISOString().split('T')[0]} ab...`);
 
-        // --- GEÄNDERT: Abfrage bis Samstag ---
         const promises = subjectIds.map(id => untis.getTimetableForRange(monday, saturday, id, 3));
         const results = await Promise.allSettled(promises);
         
@@ -74,7 +72,6 @@ app.get('/view', async (req, res) => {
         allLessons.sort((a, b) => a.startTime - b.startTime);
         console.log(`Insgesamt ${allLessons.length} Stunden in dieser Woche gefunden und verarbeitet.`);
         
-        // --- GEÄNDERT: `schedule`-Objekt um Samstag erweitert ---
         const schedule = {
             Montag: [], Dienstag: [], Mittwoch: [], Donnerstag: [], Freitag: [], Samstag: []
         };
@@ -88,8 +85,9 @@ app.get('/view', async (req, res) => {
                     start: formatTime(lesson.startTime),
                     end: formatTime(lesson.endTime),
                     subject: lesson.su?.map(s => s.longname).join(', ') ?? 'Unbekanntes Fach',
-                    teacher: lesson.te?.map(t => t.longname).join(', ') ?? 'Kein Lehrer',
-                    room:    lesson.ro?.map(r => r.name).join(', ') ?? 'Kein Raum',
+                    // --- GEÄNDERT: Dozenten-Kürzel (`name`) statt `longname` verwenden ---
+                    teacher: lesson.te?.map(t => t.name).join(', ') ?? 'N/A',
+                    room:    lesson.ro?.map(r => r.name).join(', ') ?? 'N/A',
                 });
             }
         }
@@ -102,19 +100,22 @@ app.get('/view', async (req, res) => {
         baseParams.set('weekOffset', (weekOffset + 1).toString());
         const nextLink = `/view?${baseParams.toString()}`;
 
+        // --- GEÄNDERT: CSS für engeres Layout angepasst ---
         let html = `
             <!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Stundenplan</title>
             <style>
-                body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #f4f4f9; color: #333; margin: 0; padding: 20px; }
-                h1 { text-align: center; color: #4a4a4a; margin-bottom: 5px; } .date-range { text-align: center; color: #666; font-size: 1.2em; margin-top: 0; margin-bottom: 20px; }
-                .navigation { display: flex; justify-content: center; gap: 15px; margin-bottom: 30px; }
-                .nav-button { display: inline-block; padding: 10px 20px; background-color: #007bff; color: white; text-decoration: none; border-radius: 5px; font-weight: bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: background-color 0.2s; }
+                body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #f4f4f9; color: #333; margin: 0; padding: 15px; }
+                h1 { text-align: center; color: #4a4a4a; margin-bottom: 5px; } 
+                .date-range { text-align: center; color: #666; font-size: 1.2em; margin-top: 0; margin-bottom: 20px; }
+                .navigation { display: flex; justify-content: center; gap: 10px; margin-bottom: 25px; flex-wrap: wrap; }
+                .nav-button { display: inline-block; padding: 8px 16px; background-color: #007bff; color: white; text-decoration: none; border-radius: 5px; font-weight: bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: background-color 0.2s; }
                 .nav-button:hover { background-color: #0056b3; }
-                .timetable { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; }
-                .day-column { flex: 1; min-width: 280px; background-color: #fff; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); padding: 15px; }
-                .day-column h2 { text-align: center; color: #0056b3; border-bottom: 2px solid #e0e0e0; padding-bottom: 10px; margin-top: 0; }
-                .lesson { border: 1px solid #ddd; border-left: 5px solid #007bff; border-radius: 5px; padding: 10px; margin-bottom: 10px; background-color: #f9f9f9; }
-                .lesson strong { font-size: 1.1em; color: #333; } .lesson em { color: #0056b3; font-style: normal; font-weight: bold; }
+                .timetable { display: flex; flex-wrap: wrap; gap: 15px; justify-content: center; }
+                .day-column { flex: 1 1 260px; min-width: 260px; background-color: #fff; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); padding: 12px; }
+                .day-column h2 { text-align: center; color: #0056b3; border-bottom: 2px solid #e0e0e0; padding-bottom: 8px; margin-top: 0; margin-bottom: 12px; }
+                .lesson { border: 1px solid #ddd; border-left: 5px solid #007bff; border-radius: 5px; padding: 8px; margin-bottom: 8px; background-color: #f9f9f9; }
+                .lesson strong { font-size: 1.05em; color: #333; } 
+                .lesson em { color: #0056b3; font-style: normal; font-weight: bold; }
                 .lesson span { color: #555; display: block; font-size: 0.9em; margin-top: 4px; }
             </style></head><body>
             <h1>Stundenplan</h1>
@@ -179,7 +180,7 @@ app.get('/', async (req, res) => {
                     end: [year, month, day, endHour, endMinute],
                     title: lesson.su?.map(s => s.longname).join(', ') ?? 'Stunde',
                     location: lesson.ro?.map(r => r.name).join(', ') ?? '',
-                    description: `Lehrer: ${lesson.te?.map(t => t.longname).join(', ') ?? ''}`,
+                    description: `Lehrer: ${lesson.te?.map(t => t.name).join(', ') ?? ''}`, // Auch hier auf .name geändert
                 };
             });
         createEvents(events, (error, value) => {

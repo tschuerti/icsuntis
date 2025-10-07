@@ -7,10 +7,8 @@ const port = 3979;
 const PERSON_TYPE_SUBJECT = 3; 
 
 // Hilfsfunktion zur Formatierung des Datums als YYYYMMDD Zahl
-// Dies umgeht die fehlerhafte interne .convertToUntis()-Funktion der Bibliothek.
 const formatDateToUntisNumber = (date) => {
     const year = date.getFullYear();
-    // Monate sind 0-basiert, daher +1. .padStart(2, '0') stellt sicher, dass z.B. 1 zu "01" wird.
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const day = String(date.getDate()).padStart(2, '0');
     return parseInt(`${year}${month}${day}`);
@@ -25,37 +23,40 @@ app.get('/', async (req, res) => {
         }
 
         const untis = new WebUntis(school, username, password, server);
-        await untis.login();
+        await untis.login(); // Login ist erfolgreich!
 
-        // 1. Datumserstellung (als Date-Objekte für die Berechnung des Bereichs)
+        // ************************************************************
+        // VORBEREITUNG DER DATEN FÜR DIE API-ANFRAGE
+        // ************************************************************
         const startDateObj = new Date();
         startDateObj.setMonth(startDateObj.getMonth() - 2);
         const endDateObj = new Date();
         endDateObj.setMonth(endDateObj.getMonth() + 2);
 
-        // 2. Konvertierung in das YYYYMMDD-Zahlenformat für die API
         const startDateUntisNumber = formatDateToUntisNumber(startDateObj);
         const endDateUntisNumber = formatDateToUntisNumber(endDateObj);
         
-        // *******************************************************************
-        // LÖSUNG: Aufruf der Methode mit ID, Typ und YYYYMMDD-Zahlen
-        // *******************************************************************
+        // ************************************************************
+        // TEST DER API-ANFRAGE (Hier tritt der Fehler auf)
+        // ************************************************************
         const timetable = await untis.getTimetableForRange(
             parseInt(subjectId),       // 1. Argument: ID
             PERSON_TYPE_SUBJECT,       // 2. Argument: Typ (3)
-            startDateUntisNumber,      // 3. Argument: Startdatum (Zahl)
-            endDateUntisNumber         // 4. Argument: Enddatum (Zahl)
+            startDateUntisNumber,      // 3. Argument: Startdatum (Zahl YYYYMMDD)
+            endDateUntisNumber         // 4. Argument: Enddatum (Zahl YYYYMMDD)
         );
-        // *******************************************************************
 
-        // Debug-Funktionalität
+        // ************************************************************
+        // DEBUG-FUNKTIONALITÄT: Gibt das API-Ergebnis zurück
+        // ************************************************************
         if (debug === 'true') {
             res.setHeader('Content-Disposition', `attachment; filename="timetable_subject_${subjectId}_raw.json"`);
             res.setHeader('Content-Type', 'application/json');
             return res.send(JSON.stringify(timetable, null, 2));
         }
+        // ************************************************************
 
-        // Rest des Codes zur ICS-Erstellung (verarbeitet die YYYYMMDD-Zahlen aus der Antwort)
+        // REST DES CODES (ICS-Erstellung) - Nur erreichbar, wenn die Abfrage erfolgreich war
         const events = timetable
             .filter(lesson => lesson.code !== 'cancelled')
             .map(lesson => {
@@ -103,7 +104,7 @@ app.get('/', async (req, res) => {
                     ...currentEvent,
                     end: nextEvent.end
                 });
-                i++; // Skip the next event
+                i++; 
             } else {
                 mergedEvents.push(currentEvent);
             }

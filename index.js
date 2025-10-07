@@ -72,6 +72,14 @@ app.get('/view', async (req, res) => {
         allLessons.sort((a, b) => a.startTime - b.startTime);
         console.log(`Insgesamt ${allLessons.length} Stunden in dieser Woche gefunden und verarbeitet.`);
         
+        // --- DEBUG-BLOCK ZUM ANALYSIEREN DER DATEN ---
+        if (allLessons.length > 0) {
+            console.log("--- DEBUG-INFO: Rohdaten der ersten gefundenen Stunde ---");
+            // JSON.stringify sorgt für eine schön formatierte, gut lesbare Ausgabe
+            console.log(JSON.stringify(allLessons[0], null, 2));
+            console.log("----------------------------------------------------------");
+        }
+        
         const schedule = {
             Montag: [], Dienstag: [], Mittwoch: [], Donnerstag: [], Freitag: [], Samstag: []
         };

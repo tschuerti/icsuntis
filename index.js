@@ -6,21 +6,14 @@ const app = express();
 const port = 3979;
 const PERSON_TYPE_SUBJECT = 3; 
 
-// Hilfsfunktion zur Formatierung des Datums als YYYYMMDD String
-const formatDateToUntis = (date) => {
-    const year = date.getFullYear();
-    // Monate sind 0-basiert, daher +1. Mit .padStart(2, '0') wird 1 zu "01".
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}${month}${day}`;
-};
+// Die Hilfsfunktion formatDateToUntis wird entfernt, da die Bibliothek
+// echte Date-Objekte erwartet!
 
 app.get('/', async (req, res) => {
     try {
         const { server, school, username, password, subjectId } = req.query;
 
         if (!server || !school || !username || !password || !subjectId) {
-            // Vereinfachte Fehlermeldung
             return res.status(400).send('Missing connection data (server, school, username, password) or missing subjectId.');
         }
 
@@ -28,17 +21,15 @@ app.get('/', async (req, res) => {
         await untis.login();
 
         // Datumserstellung (als Date-Objekte)
-        const startDateObj = new Date();
-        startDateObj.setMonth(startDateObj.getMonth() - 2);
-        const endDateObj = new Date();
-        endDateObj.setMonth(endDateObj.getMonth() + 2);
+        const startDate = new Date();
+        startDate.setMonth(startDate.getMonth() - 2);
+        const endDate = new Date();
+        endDate.setMonth(endDate.getMonth() + 2);
 
         // **********************************************
-        // KORREKTUR: Datums-Objekte in YYYYMMDD Strings umwandeln
+        // KORREKTUR: ECHTE Date-Objekte werden direkt übergeben
         // **********************************************
-        const startDateUntis = formatDateToUntis(startDateObj);
-        const endDateUntis = formatDateToUntis(endDateObj);
-
+        
         const entity = {
             id: parseInt(subjectId),
             type: PERSON_TYPE_SUBJECT 
@@ -46,15 +37,15 @@ app.get('/', async (req, res) => {
 
         const timetable = await untis.getTimetableFor(
             entity, 
-            startDateUntis, // Übergabe des YYYYMMDD Strings
-            endDateUntis    // Übergabe des YYYYMMDD Strings
+            startDate, // Übergabe des echten Date-Objekts
+            endDate    // Übergabe des echten Date-Objekts
         );
 
-        // Der Rest des Codes bleibt unverändert, da die Datumsverarbeitung
-        // für die ICS-Erstellung korrekt mit den Zahlen aus dem Stundenplan funktioniert.
+        // Der Rest des Codes für die ICS-Erstellung
         const events = timetable
             .filter(lesson => lesson.code !== 'cancelled')
             .map(lesson => {
+                // Hier wird die Datumszahl aus der WebUntis-Antwort korrekt in ein Datum zerlegt
                 const dateStr = lesson.date.toString();
                 const year = parseInt(dateStr.slice(0, 4));
                 const month = parseInt(dateStr.slice(4, 6));

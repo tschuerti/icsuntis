@@ -6,11 +6,9 @@ const app = express();
 const port = 3979;
 const PERSON_TYPE_SUBJECT = 3; 
 
-// Hilfsfunktion zur Formatierung des Datums als YYYYMMDD String
-// (Wieder nötig, da das Datum jetzt als String-Property im entity-Objekt erwartet wird)
+// Hilfsfunktion zur Formatierung des Datums als YYYYMMDD Zahl
 const formatDateToUntis = (date) => {
     const year = date.getFullYear();
-    // Monate sind 0-basiert, daher +1. Mit .padStart(2, '0') wird 1 zu "01".
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const day = String(date.getDate()).padStart(2, '0');
     return parseInt(`${year}${month}${day}`); // WebUntis erwartet oft eine Zahl
@@ -18,7 +16,7 @@ const formatDateToUntis = (date) => {
 
 app.get('/', async (req, res) => {
     try {
-        const { server, school, username, password, subjectId } = req.query;
+        const { server, school, username, password, subjectId, debug } = req.query;
 
         if (!server || !school || !username || !password || !subjectId) {
             return res.status(400).send('Missing connection data (server, school, username, password) or missing subjectId.');
@@ -27,7 +25,7 @@ app.get('/', async (req, res) => {
         const untis = new WebUntis(school, username, password, server);
         await untis.login();
 
-        // 1. Datumserstellung (als Date-Objekte für die Berechnung)
+        // 1. Datumserstellung
         const startDateObj = new Date();
         startDateObj.setMonth(startDateObj.getMonth() - 2);
         const endDateObj = new Date();
@@ -37,25 +35,32 @@ app.get('/', async (req, res) => {
         const startDateUntis = formatDateToUntis(startDateObj);
         const endDateUntis = formatDateToUntis(endDateObj);
 
-        // **********************************************
-        // KORREKTUR: Datums-Parameter in das entity-Objekt verschieben
-        // **********************************************
-        
         const entity = {
             id: parseInt(subjectId),
             type: PERSON_TYPE_SUBJECT,
-            // Hinzufügen der Datums-Strings/Zahlen direkt in das Entity-Objekt
+            // Daten im Entity-Objekt, wie es für webuntis@2.2.1 oft nötig ist
             startDate: startDateUntis,
             endDate: endDateUntis
         };
 
-        // Die getTimetableFor-Methode wird jetzt nur mit dem entity-Objekt aufgerufen
-        const timetable = await untis.getTimetableFor(entity); // Nur ein Argument!
+        // Abruf des Stundenplans
+        const timetable = await untis.getTimetableFor(entity);
         
-        // Der Rest des Codes für die ICS-Erstellung bleibt unverändert.
+        // **********************************************
+        // NEUE DEBUG-FUNKTIONALITÄT
+        // **********************************************
+        if (debug === 'true') {
+            res.setHeader('Content-Disposition', `attachment; filename="timetable_subject_${subjectId}_raw.json"`);
+            res.setHeader('Content-Type', 'application/json');
+            return res.send(JSON.stringify(timetable, null, 2));
+        }
+        // **********************************************
+
+        // Wenn nicht im Debug-Modus, fahre mit der ICS-Erstellung fort
         const events = timetable
             .filter(lesson => lesson.code !== 'cancelled')
             .map(lesson => {
+                // Diese Logik verarbeitet die Datumszahlen aus dem WebUntis-Response
                 const dateStr = lesson.date.toString();
                 const year = parseInt(dateStr.slice(0, 4));
                 const month = parseInt(dateStr.slice(4, 6));
@@ -118,8 +123,9 @@ app.get('/', async (req, res) => {
             res.send(value);
         });
     } catch (error) {
+        // Dieser Catch-Block wird den Fehler von getTimetableFor auffangen
         console.error('Error when retrieving the timetable:', error);
-        res.status(500).send('Error when retrieving the timetable.');
+        res.status(500).send(`Error when retrieving the timetable: ${error.message}`);
     }
 });
 

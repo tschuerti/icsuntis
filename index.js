@@ -7,11 +7,6 @@ const app = express();
 const port = 3979;
 
 // --- 2. Hilfsfunktionen ---
-const formatTime = (time) => {
-    const timeStr = time.toString().padStart(4, '0');
-    return `${timeStr.slice(0, 2)}:${timeStr.slice(2, 4)}`;
-};
-
 const getDayName = (date) => {
     return date.toLocaleString('de-DE', { weekday: 'long' });
 };
@@ -60,43 +55,43 @@ app.get('/view', async (req, res) => {
         const promises = subjectIds.map(id => untis.getTimetableForRange(monday, saturday, id, 3));
         const results = await Promise.allSettled(promises);
         
-        const allLessons = [];
-        results.forEach(result => {
-            if (result.status === 'fulfilled' && result.value.length > 0) {
-                allLessons.push(...result.value);
-            } else if (result.status === 'rejected') {
-                console.warn(`Ein Stundenplan konnte nicht geladen werden (vermutlich keine Stunden in dieser Woche):`, result.reason.message);
-            }
-        });
-        
-        allLessons.sort((a, b) => a.startTime - b.startTime);
-        console.log(`Insgesamt ${allLessons.length} Stunden in dieser Woche gefunden und verarbeitet.`);
-        
-        // --- DEBUG-BLOCK ZUM ANALYSIEREN DER DATEN ---
-        if (allLessons.length > 0) {
-            console.log("--- DEBUG-INFO: Rohdaten der ersten gefundenen Stunde ---");
-            // JSON.stringify sorgt für eine schön formatierte, gut lesbare Ausgabe
-            console.log(JSON.stringify(allLessons[0], null, 2));
-            console.log("----------------------------------------------------------");
-        }
-        
         const schedule = {
             Montag: [], Dienstag: [], Mittwoch: [], Donnerstag: [], Freitag: [], Samstag: []
         };
-        
-        for (const lesson of allLessons) {
-            if (lesson.code === 'cancelled') continue;
-            const lessonDate = WebUntis.convertUntisDate(lesson.date.toString());
-            const dayName = getDayName(lessonDate);
-            if (schedule[dayName]) {
-                schedule[dayName].push({
-                    start: formatTime(lesson.startTime),
-                    end: formatTime(lesson.endTime),
-                    subject: lesson.su?.map(s => s.longname).join(', ') ?? 'Unbekanntes Fach',
-                    teacher: lesson.te?.map(t => t.name).join(', ') ?? 'N/A',
-                    room:    lesson.ro?.map(r => r.name).join(', ') ?? 'N/A',
+
+        results.forEach(result => {
+            if (result.status === 'fulfilled' && result.value?.days) {
+                const timetableData = result.value;
+                timetableData.days.forEach(day => {
+                    const dayDate = new Date(day.date);
+                    const dayName = getDayName(dayDate);
+
+                    if (schedule[dayName] && day.gridEntries) {
+                        day.gridEntries.forEach(lesson => {
+                            const start = new Date(lesson.duration.start);
+                            const end = new Date(lesson.duration.end);
+
+                            const subject = lesson.position1?.[0]?.current?.longName ?? 'Unbekanntes Fach';
+                            const room = lesson.position2?.[0]?.current?.shortName ?? 'N/A';
+                            const teacher = lesson.position3?.[0]?.current?.longName ?? 'N/A';
+
+                            schedule[dayName].push({
+                                start: start.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }),
+                                end: end.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }),
+                                subject: subject,
+                                teacher: teacher,
+                                room: room,
+                            });
+                        });
+                    }
                 });
+            } else if (result.status === 'rejected') {
+                console.warn(`Ein Stundenplan konnte nicht geladen werden:`, result.reason.message);
             }
+        });
+
+        for (const day in schedule) {
+            schedule[day].sort((a, b) => a.start.localeCompare(b.start));
         }
         
         const baseParams = new URLSearchParams(req.query);
@@ -155,42 +150,57 @@ app.get('/view', async (req, res) => {
 });
 
 // ----------------------------------------------------------------------------------
-// Original-Route für den ICS-Download (/)
+// Reparierte Route für den ICS-Download (/)
 // ----------------------------------------------------------------------------------
 app.get('/', async (req, res) => {
     try {
-        const { server, school, username, password, subjectId } = req.query;
-        if (!server && !school && !username && !password) { return res.redirect('https://github.com/tschuerti/icsuntis'); }
-        if (!server || !school || !username || !password) { return res.status(400).send('Missing connection data');}
+        const { server, school, username, password } = req.query;
+        if (!server || !school || !username || !password) {
+             return res.status(400).send('Missing connection data');
+        }
+
         const untis = new WebUntis(school, username, password, server);
         await untis.login();
+
+        // Lade alle Kurse für einen größeren Zeitraum
+        const subjectIds = [13190, 13185, 14079, 21950, 13684];
         const startDate = new Date();
         startDate.setMonth(startDate.getMonth() - 2);
         const endDate = new Date();
         endDate.setMonth(endDate.getMonth() + 2);
-        let timetable;
-        if (subjectId) {
-            timetable = await untis.getTimetableForRange(startDate, endDate, parseInt(subjectId, 10), 3);
-        } else {
-            timetable = await untis.getOwnTimetableForRange(startDate, endDate);
-        }
-        const events = timetable
-            .filter(lesson => lesson.code !== 'cancelled')
-            .map(lesson => {
-                const dateStr = lesson.date.toString();
-                const year = parseInt(dateStr.slice(0, 4)); const month = parseInt(dateStr.slice(4, 6)); const day = parseInt(dateStr.slice(6, 8));
-                const startHour = Math.floor(lesson.startTime / 100); const startMinute = lesson.startTime % 100;
-                const endHour = Math.floor(lesson.endTime / 100); const endMinute = lesson.endTime % 100;
-                return {
-                    start: [year, month, day, startHour, startMinute],
-                    end: [year, month, day, endHour, endMinute],
-                    title: lesson.su?.map(s => s.longname).join(', ') ?? 'Stunde',
-                    location: lesson.ro?.map(r => r.name).join(', ') ?? '',
-                    description: `Lehrer: ${lesson.te?.map(t => t.name).join(', ') ?? ''}`,
-                };
-            });
+
+        const promises = subjectIds.map(id => untis.getTimetableForRange(startDate, endDate, id, 3));
+        const results = await Promise.allSettled(promises);
+        
+        const events = [];
+        results.forEach(result => {
+            if (result.status === 'fulfilled' && result.value?.days) {
+                const timetableData = result.value;
+                timetableData.days.forEach(day => {
+                    if (day.gridEntries) {
+                        day.gridEntries.forEach(lesson => {
+                             const start = new Date(lesson.duration.start);
+                             const end = new Date(lesson.duration.end);
+
+                             events.push({
+                                 start: [start.getFullYear(), start.getMonth() + 1, start.getDate(), start.getHours(), start.getMinutes()],
+                                 end: [end.getFullYear(), end.getMonth() + 1, end.getDate(), end.getHours(), end.getMinutes()],
+                                 title: lesson.position1?.[0]?.current?.longName ?? 'Stunde',
+                                 location: lesson.position2?.[0]?.current?.shortName ?? '',
+                                 description: `Lehrer: ${lesson.position3?.[0]?.current?.longName ?? ''}`,
+                             });
+                        });
+                    }
+                });
+            }
+        });
+        
         createEvents(events, (error, value) => {
-            if (error) { res.status(500).send('Error during calendar creation.'); return; }
+            if (error) {
+                console.error(error);
+                res.status(500).send('Error during calendar creation.');
+                return;
+            }
             res.setHeader('Content-Disposition', 'attachment; filename="timetable.ics"');
             res.setHeader('Content-Type', 'text/calendar');
             res.send(value);
@@ -205,4 +215,5 @@ app.get('/', async (req, res) => {
 app.listen(port, () => {
     console.log(`ICSUntis Server running on http://localhost:${port}`);
     console.log(`Stundenplan-Ansicht: http://localhost:${port}/view?server=...&school=...&username=...&password=...`);
+    console.log(`ICS-Download: http://localhost:${port}/?server=...&school=...&username=...&password=...`);
 });

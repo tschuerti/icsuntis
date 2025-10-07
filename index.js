@@ -1,25 +1,5 @@
-import express from 'express';
-// HINWEIS: Die 'ics' Bibliothek wird für die /view Route nicht mehr benötigt,
-// aber wir lassen sie für die ursprüngliche ICS-Download-Route drin.
-import { createEvents } from 'ics'; 
-import { WebUntis } from 'webuntis';
-
-// --- 1. Grund-Setup der Anwendung ---
-const app = express();
-const port = 3979;
-
-// --- 2. Hilfsfunktionen ---
-const formatTime = (time) => {
-    const timeStr = time.toString().padStart(4, '0');
-    return `${timeStr.slice(0, 2)}:${timeStr.slice(2, 4)}`;
-};
-
-const getDayName = (date) => {
-    return date.toLocaleDateString('de-DE', { weekday: 'long' });
-};
-
 // ----------------------------------------------------------------------------------
-// Route zur Anzeige des Stundenplans in HTML (/view)
+// Finale, robuste Route zur Anzeige des Stundenplans in HTML (/view)
 // ----------------------------------------------------------------------------------
 app.get('/view', async (req, res) => {
     try {
@@ -70,12 +50,13 @@ app.get('/view', async (req, res) => {
             const lessonDate = WebUntis.convertUntisDate(lesson.date.toString());
             const dayName = getDayName(lessonDate);
             if (schedule[dayName]) {
+                // HIER IST DIE ÄNDERUNG: Füge ?. und ?? hinzu, um fehlende Daten abzufangen
                 schedule[dayName].push({
                     start: formatTime(lesson.startTime),
                     end: formatTime(lesson.endTime),
-                    subject: lesson.su.map(s => s.longname).join(', '),
-                    teacher: lesson.te.map(t => t.longname).join(', '),
-                    room: lesson.ro.map(r => r.name).join(', '),
+                    subject: lesson.su?.map(s => s.longname).join(', ') ?? 'Unbekanntes Fach',
+                    teacher: lesson.te?.map(t => t.longname).join(', ') ?? 'Kein Lehrer',
+                    room:    lesson.ro?.map(r => r.name).join(', ') ?? 'Kein Raum',
                 });
             }
         }
@@ -123,10 +104,4 @@ app.get('/view', async (req, res) => {
         console.error('Ein unerwarteter Fehler ist aufgetreten:', error);
         res.status(500).send('Ein schwerwiegender Fehler ist aufgetreten.');
     }
-});
-
-// --- 3. Server starten ---
-app.listen(port, () => {
-    console.log(`ICSUntis running on http://localhost:${port}`);
-    console.log(`Stundenplan-Ansicht: http://localhost:${port}/view?server=...&school=...&username=...&password=...`);
 });

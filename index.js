@@ -5,7 +5,7 @@ import { WebUntis } from 'webuntis';
 const app = express();
 const port = 3979;
 
-// Konstante für den 'subject'-Typ in der WebUntis API ist 3
+// Konstante für den 'subject'-Typ in der WebUntis API ist 3.
 const PERSON_TYPE_SUBJECT = 3; 
 
 app.get('/', async (req, res) => {

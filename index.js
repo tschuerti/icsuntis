@@ -6,10 +6,9 @@ const app = express();
 const port = 3979;
 const PERSON_TYPE_SUBJECT = 3; 
 
-// Die Hilfsfunktion formatDateToUntis wird entfernt.
-
 app.get('/', async (req, res) => {
     try {
+        // Hinzufügen von 'debug' zur Abfrage
         const { server, school, username, password, subjectId, debug } = req.query;
 
         if (!server || !school || !username || !password || !subjectId) {
@@ -19,37 +18,33 @@ app.get('/', async (req, res) => {
         const untis = new WebUntis(school, username, password, server);
         await untis.login();
 
-        // 1. Datumserstellung (wird nur noch für die ICS-Anfrage nach dem Abruf verwendet!)
+        // Datumserstellung (als ECHTE Date-Objekte)
         const startDate = new Date();
         startDate.setMonth(startDate.getMonth() - 2);
         const endDate = new Date();
         endDate.setMonth(endDate.getMonth() + 2);
-
-        // **********************************************
-        // KORREKTUR: getTimetableFor wird nur mit der entity aufgerufen, 
-        //            die keine Datumsfelder enthält.
-        // **********************************************
         
-        const entity = {
-            id: parseInt(subjectId),
-            type: PERSON_TYPE_SUBJECT,
-            // startDate und endDate werden NICHT mitgegeben
-        };
-
-        // Aufruf mit NUR EINEM ARGUMENT (das Entitäts-Objekt)
-        const timetable = await untis.getTimetableFor(entity);
+        // ************************************************************
+        // KORREKTUR: Umstellung auf untis.getTimetableForRange()
+        //            Diese Methode erwartet ECHTE Date-Objekte an dritter 
+        //            und vierter Stelle.
+        // ************************************************************
         
-        // **********************************************
-        // NEUE DEBUG-FUNKTIONALITÄT (WICHTIG!)
-        // **********************************************
+        const timetable = await untis.getTimetableForRange(
+            parseInt(subjectId),       // 1. Argument: Die ID (number)
+            PERSON_TYPE_SUBJECT,       // 2. Argument: Der Typ (number: 3 für Subject)
+            startDate,                 // 3. Argument: Startdatum (Date-Objekt)
+            endDate                    // 4. Argument: Enddatum (Date-Objekt)
+        );
+
+        // Debug-Funktionalität
         if (debug === 'true') {
             res.setHeader('Content-Disposition', `attachment; filename="timetable_subject_${subjectId}_raw.json"`);
             res.setHeader('Content-Type', 'application/json');
             return res.send(JSON.stringify(timetable, null, 2));
         }
-        // **********************************************
 
-        // Wenn nicht im Debug-Modus, fahre mit der ICS-Erstellung fort
+        // Rest des Codes (unverändert) zur ICS-Erstellung
         const events = timetable
             .filter(lesson => lesson.code !== 'cancelled')
             .map(lesson => {

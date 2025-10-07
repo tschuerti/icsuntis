@@ -49,17 +49,17 @@ const createAndLoginUntis = async () => {
 };
 
 // ----------------------------------------------------------------------------------
-// Route für den ICS-Download (/download) - Modulweise für den gesamten Zeitraum
+// Route für den ICS-Download (/download) - JETZT FÜR 1 JAHR
 // ----------------------------------------------------------------------------------
 app.get('/download', async (req, res) => {
     try {
         const untis = await createAndLoginUntis();
         
-        // Definiere den langen Zeitraum (2 Monate zurück, 2 Monate vor)
+        // Definiere den Zeitraum von einem Jahr (6 Monate zurück, 6 Monate vor)
         const startDate = new Date();
-        startDate.setMonth(startDate.getMonth() - 2);
+        startDate.setMonth(startDate.getMonth() - 6); // GEÄNDERT
         const endDate = new Date();
-        endDate.setMonth(endDate.getMonth() + 2);
+        endDate.setMonth(endDate.getMonth() + 6);   // GEÄNDERT
 
         console.log(`Starte ICS-Export für den Zeitraum ${startDate.toISOString().split('T')[0]} bis ${endDate.toISOString().split('T')[0]}...`);
 

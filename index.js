@@ -40,7 +40,7 @@ const untis = new WebUntis(school, username, password, server);
 await untis.login();
 console.log('Login erfolgreich.');
 
-const subjectIds = [13190, 13185, 14079, 21950, 13684];
+const subjectIds = [13190, 13185, 14079, 21950, 13684, 24442];
 
 const weekOffset = parseInt(req.query.weekOffset || '0', 10);
 const today = new Date();

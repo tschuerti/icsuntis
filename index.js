@@ -99,7 +99,6 @@ app.get('/view', async (req, res) => {
         baseParams.set('weekOffset', (weekOffset + 1).toString());
         const nextLink = `/view?${baseParams.toString()}`;
 
-        // --- CSS weiter optimiert für schmalere Spalten ---
         let html = `
             <!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Stundenplan</title>
             <style>

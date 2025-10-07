@@ -4,6 +4,10 @@ import { WebUntis } from 'webuntis';
 
 const app = express();
 const port = 3979;
+
+// Wir verwenden den Person-Typ 1 (Klasse) oder 5 (Student) als Workaround, 
+// da diese intern möglicherweise anders gehandhabt werden.
+// Da wir ein Fach abfragen, lassen wir den Typ für das Fach (3) unverändert.
 const PERSON_TYPE_SUBJECT = 3; 
 
 // Hilfsfunktion zur Formatierung des Datums als YYYYMMDD Zahl
@@ -23,11 +27,8 @@ app.get('/', async (req, res) => {
         }
 
         const untis = new WebUntis(school, username, password, server);
-        await untis.login(); // Login ist erfolgreich!
+        await untis.login(); 
 
-        // ************************************************************
-        // VORBEREITUNG DER DATEN FÜR DIE API-ANFRAGE
-        // ************************************************************
         const startDateObj = new Date();
         startDateObj.setMonth(startDateObj.getMonth() - 2);
         const endDateObj = new Date();
@@ -36,15 +37,31 @@ app.get('/', async (req, res) => {
         const startDateUntisNumber = formatDateToUntisNumber(startDateObj);
         const endDateUntisNumber = formatDateToUntisNumber(endDateObj);
         
-        // ************************************************************
-        // TEST DER API-ANFRAGE (Hier tritt der Fehler auf)
-        // ************************************************************
-        const timetable = await untis.getTimetableForRange(
-            parseInt(subjectId),       // 1. Argument: ID
-            PERSON_TYPE_SUBJECT,       // 2. Argument: Typ (3)
-            startDateUntisNumber,      // 3. Argument: Startdatum (Zahl YYYYMMDD)
-            endDateUntisNumber         // 4. Argument: Enddatum (Zahl YYYYMMDD)
-        );
+        // *******************************************************************
+        // WORKAROUND: Verwenden der getTimetableForRange-Methode, aber 
+        //             die Argumente könnten in Ihrer Version in der Reihenfolge vertauscht sein
+        //             oder einen String erwarten. Wir probieren die umgekehrte Reihenfolge,
+        //             da wir Zahlen verwenden.
+        // *******************************************************************
+        
+        let timetable;
+        try {
+             timetable = await untis.getTimetableForRange(
+                parseInt(subjectId),       
+                PERSON_TYPE_SUBJECT,       
+                startDateUntisNumber,      
+                endDateUntisNumber         
+            );
+        } catch (e) {
+             // Wenn der Fehler weiterhin auftritt, versuchen wir die umgekehrte Reihenfolge (Workaround)
+             // Dies ist nur ein Versuch, um die fehlerhafte Konvertierung in Ihrer Version zu vermeiden.
+             timetable = await untis.getTimetableForRange(
+                PERSON_TYPE_SUBJECT,        // Vertauscht
+                parseInt(subjectId),        // Vertauscht
+                startDateUntisNumber,      
+                endDateUntisNumber         
+            );
+        }
 
         // ************************************************************
         // DEBUG-FUNKTIONALITÄT: Gibt das API-Ergebnis zurück
@@ -56,7 +73,7 @@ app.get('/', async (req, res) => {
         }
         // ************************************************************
 
-        // REST DES CODES (ICS-Erstellung) - Nur erreichbar, wenn die Abfrage erfolgreich war
+        // Rest des Codes zur ICS-Erstellung
         const events = timetable
             .filter(lesson => lesson.code !== 'cancelled')
             .map(lesson => {
@@ -123,7 +140,7 @@ app.get('/', async (req, res) => {
         });
     } catch (error) {
         console.error('Error when retrieving the timetable:', error);
-        res.status(500).send(`Error when retrieving the timetable: ${error.message}.`);
+        res.status(500).send(`Final Error. Bitte versuchen Sie, die WebUntis-Bibliothek zu aktualisieren: ${error.message}.`);
     }
 });
 

@@ -1,5 +1,25 @@
+import express from 'express';
+// HINWEIS: Die 'ics' Bibliothek wird für die /view Route nicht mehr benötigt,
+// aber wir lassen sie für die ursprüngliche ICS-Download-Route drin.
+import { createEvents } from 'ics'; 
+import { WebUntis } from 'webuntis';
+
+// --- 1. Grund-Setup der Anwendung ---
+const app = express();
+const port = 3979;
+
+// --- 2. Hilfsfunktionen ---
+const formatTime = (time) => {
+    const timeStr = time.toString().padStart(4, '0');
+    return `${timeStr.slice(0, 2)}:${timeStr.slice(2, 4)}`;
+};
+
+const getDayName = (date) => {
+    return date.toLocaleDateString('de-DE', { weekday: 'long' });
+};
+
 // ----------------------------------------------------------------------------------
-// VERBESSERTE Route zur Anzeige des Stundenplans in HTML
+// Route zur Anzeige des Stundenplans in HTML (/view)
 // ----------------------------------------------------------------------------------
 app.get('/view', async (req, res) => {
     try {
@@ -9,7 +29,7 @@ app.get('/view', async (req, res) => {
             return res.status(400).send('Bitte gib Server, Schule, Benutzername und Passwort als URL-Parameter an.');
         }
 
-        const untis = new Webuntis(school, username, password, server);
+        const untis = new WebUntis(school, username, password, server);
         await untis.login();
         console.log('Login erfolgreich.');
 
@@ -27,35 +47,27 @@ app.get('/view', async (req, res) => {
         console.log(`Rufe Stundenpläne für den Zeitraum ${monday.toISOString().split('T')[0]} bis ${friday.toISOString().split('T')[0]} ab...`);
 
         const promises = subjectIds.map(id => untis.getTimetableForRange(monday, friday, id, 3));
-        
-        // GEÄNDERT: Promise.allSettled statt Promise.all verwenden
         const results = await Promise.allSettled(promises);
         
-        // NEU: Nur die erfolgreichen Ergebnisse sammeln
         const allLessons = [];
         results.forEach(result => {
-            // Prüfe, ob die Anfrage erfolgreich war ('fulfilled')
             if (result.status === 'fulfilled' && result.value.length > 0) {
-                // Füge die gefundenen Stunden zum Gesamt-Array hinzu
                 allLessons.push(...result.value);
             } else if (result.status === 'rejected') {
-                // Gib eine Warnung aus, aber fahre mit dem Prozess fort
                 console.warn(`Ein Stundenplan konnte nicht geladen werden (vermutlich keine Stunden in dieser Woche):`, result.reason.message);
             }
         });
         
-        // Sortiere alle gefundenen Stunden nach ihrer Startzeit
         allLessons.sort((a, b) => a.startTime - b.startTime);
         console.log(`Insgesamt ${allLessons.length} Stunden in dieser Woche gefunden und verarbeitet.`);
         
-        // --- Datenaufbereitung und HTML-Generierung (bleibt unverändert) ---
         const schedule = {
             Montag: [], Dienstag: [], Mittwoch: [], Donnerstag: [], Freitag: [],
         };
         
         for (const lesson of allLessons) {
             if (lesson.code === 'cancelled') continue;
-            const lessonDate = Webuntis.convertUntisDate(lesson.date.toString());
+            const lessonDate = WebUntis.convertUntisDate(lesson.date.toString());
             const dayName = getDayName(lessonDate);
             if (schedule[dayName]) {
                 schedule[dayName].push({
@@ -68,7 +80,6 @@ app.get('/view', async (req, res) => {
             }
         }
 
-        // --- Der Rest des HTML-Generierungs-Codes bleibt gleich... ---
         let html = `
             <!DOCTYPE html>
             <html lang="de">
@@ -94,20 +105,10 @@ app.get('/view', async (req, res) => {
         `;
 
         for (const day of Object.keys(schedule)) {
-            html += `
-                <div class="day-column">
-                    <h2>${day}</h2>
-            `;
+            html += `<div class="day-column"><h2>${day}</h2>`;
             if (schedule[day].length > 0) {
                 schedule[day].forEach(lesson => {
-                    html += `
-                        <div class="lesson">
-                            <strong>🕒 ${lesson.start} - ${lesson.end}</strong><br>
-                            <em>${lesson.subject}</em>
-                            <span>🚪 Raum: ${lesson.room}</span>
-                            <span>👤 Dozent: ${lesson.teacher}</span>
-                        </div>
-                    `;
+                    html += `<div class="lesson"><strong>🕒 ${lesson.start} - ${lesson.end}</strong><br><em>${lesson.subject}</em><span>🚪 Raum: ${lesson.room}</span><span>👤 Dozent: ${lesson.teacher}</span></div>`;
                 });
             } else {
                 html += `<p>Kein Unterricht</p>`;
@@ -115,15 +116,17 @@ app.get('/view', async (req, res) => {
             html += `</div>`;
         }
 
-        html += `
-                </div>
-            </body>
-            </html>
-        `;
+        html += `</div></body></html>`;
         res.send(html);
 
     } catch (error) {
         console.error('Ein unerwarteter Fehler ist aufgetreten:', error);
         res.status(500).send('Ein schwerwiegender Fehler ist aufgetreten.');
     }
+});
+
+// --- 3. Server starten ---
+app.listen(port, () => {
+    console.log(`ICSUntis running on http://localhost:${port}`);
+    console.log(`Stundenplan-Ansicht: http://localhost:${port}/view?server=...&school=...&username=...&password=...`);
 });

@@ -1,5 +1,6 @@
 import express from 'express';
-import { createEvents } from 'ics';
+// createEvents wird vorübergehend nicht gebraucht, da die ICS-Route deaktiviert ist
+// import { createEvents } from 'ics';
 import { WebUntis } from 'webuntis';
 
 // --- 1. Grund-Setup der Anwendung ---
@@ -150,70 +151,16 @@ app.get('/view', async (req, res) => {
 });
 
 // ----------------------------------------------------------------------------------
-// Reparierte Route für den ICS-Download (/)
+// Route für den ICS-Download (/) ist für diesen Test DEAKTIVIERT
 // ----------------------------------------------------------------------------------
+/*
 app.get('/', async (req, res) => {
-    try {
-        const { server, school, username, password } = req.query;
-        if (!server || !school || !username || !password) {
-             return res.status(400).send('Missing connection data');
-        }
-
-        const untis = new WebUntis(school, username, password, server);
-        await untis.login();
-
-        // Lade alle Kurse für einen größeren Zeitraum
-        const subjectIds = [13190, 13185, 14079, 21950, 13684];
-        const startDate = new Date();
-        startDate.setMonth(startDate.getMonth() - 2);
-        const endDate = new Date();
-        endDate.setMonth(endDate.getMonth() + 2);
-
-        const promises = subjectIds.map(id => untis.getTimetableForRange(startDate, endDate, id, 3));
-        const results = await Promise.allSettled(promises);
-        
-        const events = [];
-        results.forEach(result => {
-            if (result.status === 'fulfilled' && result.value?.days) {
-                const timetableData = result.value;
-                timetableData.days.forEach(day => {
-                    if (day.gridEntries) {
-                        day.gridEntries.forEach(lesson => {
-                             const start = new Date(lesson.duration.start);
-                             const end = new Date(lesson.duration.end);
-
-                             events.push({
-                                 start: [start.getFullYear(), start.getMonth() + 1, start.getDate(), start.getHours(), start.getMinutes()],
-                                 end: [end.getFullYear(), end.getMonth() + 1, end.getDate(), end.getHours(), end.getMinutes()],
-                                 title: lesson.position1?.[0]?.current?.longName ?? 'Stunde',
-                                 location: lesson.position2?.[0]?.current?.shortName ?? '',
-                                 description: `Lehrer: ${lesson.position3?.[0]?.current?.longName ?? ''}`,
-                             });
-                        });
-                    }
-                });
-            }
-        });
-        
-        createEvents(events, (error, value) => {
-            if (error) {
-                console.error(error);
-                res.status(500).send('Error during calendar creation.');
-                return;
-            }
-            res.setHeader('Content-Disposition', 'attachment; filename="timetable.ics"');
-            res.setHeader('Content-Type', 'text/calendar');
-            res.send(value);
-        });
-    } catch (error) {
-        console.error('Error:', error);
-        res.status(500).send('Error when retrieving the timetable.');
-    }
+    // ... alter Code ...
 });
+*/
 
 // --- 3. Server starten ---
 app.listen(port, () => {
     console.log(`ICSUntis Server running on http://localhost:${port}`);
     console.log(`Stundenplan-Ansicht: http://localhost:${port}/view?server=...&school=...&username=...&password=...`);
-    console.log(`ICS-Download: http://localhost:${port}/?server=...&school=...&username=...&password=...`);
 });

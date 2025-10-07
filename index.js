@@ -1,5 +1,23 @@
+import express from 'express';
+import { createEvents } from 'ics';
+import { WebUntis } from 'webuntis';
+
+// --- 1. Grund-Setup der Anwendung ---
+const app = express();
+const port = 3979;
+
+// --- 2. Hilfsfunktionen ---
+const formatTime = (time) => {
+    const timeStr = time.toString().padStart(4, '0');
+    return `${timeStr.slice(0, 2)}:${timeStr.slice(2, 4)}`;
+};
+
+const getDayName = (date) => {
+    return date.toLocaleDateString('de-DE', { weekday: 'long' });
+};
+
 // ----------------------------------------------------------------------------------
-// Finale, robuste Route zur Anzeige des Stundenplans in HTML (/view)
+// Route zur Anzeige des Stundenplans in HTML (/view)
 // ----------------------------------------------------------------------------------
 app.get('/view', async (req, res) => {
     try {
@@ -50,7 +68,6 @@ app.get('/view', async (req, res) => {
             const lessonDate = WebUntis.convertUntisDate(lesson.date.toString());
             const dayName = getDayName(lessonDate);
             if (schedule[dayName]) {
-                // HIER IST DIE ÄNDERUNG: Füge ?. und ?? hinzu, um fehlende Daten abzufangen
                 schedule[dayName].push({
                     start: formatTime(lesson.startTime),
                     end: formatTime(lesson.endTime),
@@ -62,27 +79,16 @@ app.get('/view', async (req, res) => {
         }
 
         let html = `
-            <!DOCTYPE html>
-            <html lang="de">
-            <head>
-                <meta charset="UTF-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <title>Stundenplan</title>
-                <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #f4f4f9; color: #333; margin: 0; padding: 20px; }
-                    h1 { text-align: center; color: #4a4a4a; }
-                    .timetable { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; }
-                    .day-column { flex: 1; min-width: 280px; background-color: #fff; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); padding: 15px; }
-                    .day-column h2 { text-align: center; color: #0056b3; border-bottom: 2px solid #e0e0e0; padding-bottom: 10px; margin-top: 0; }
-                    .lesson { border: 1px solid #ddd; border-left: 5px solid #007bff; border-radius: 5px; padding: 10px; margin-bottom: 10px; background-color: #f9f9f9; }
-                    .lesson strong { font-size: 1.1em; color: #333; }
-                    .lesson em { color: #0056b3; font-style: normal; font-weight: bold; }
-                    .lesson span { color: #555; display: block; font-size: 0.9em; margin-top: 4px; }
-                </style>
-            </head>
-            <body>
-                <h1>Stundenplan für die aktuelle Woche</h1>
-                <div class="timetable">
+            <!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Stundenplan</title>
+            <style>
+                body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #f4f4f9; color: #333; margin: 0; padding: 20px; }
+                h1 { text-align: center; color: #4a4a4a; } .timetable { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; }
+                .day-column { flex: 1; min-width: 280px; background-color: #fff; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); padding: 15px; }
+                .day-column h2 { text-align: center; color: #0056b3; border-bottom: 2px solid #e0e0e0; padding-bottom: 10px; margin-top: 0; }
+                .lesson { border: 1px solid #ddd; border-left: 5px solid #007bff; border-radius: 5px; padding: 10px; margin-bottom: 10px; background-color: #f9f9f9; }
+                .lesson strong { font-size: 1.1em; color: #333; } .lesson em { color: #0056b3; font-style: normal; font-weight: bold; }
+                .lesson span { color: #555; display: block; font-size: 0.9em; margin-top: 4px; }
+            </style></head><body><h1>Stundenplan für die aktuelle Woche</h1><div class="timetable">
         `;
 
         for (const day of Object.keys(schedule)) {
@@ -96,7 +102,6 @@ app.get('/view', async (req, res) => {
             }
             html += `</div>`;
         }
-
         html += `</div></body></html>`;
         res.send(html);
 
@@ -104,4 +109,65 @@ app.get('/view', async (req, res) => {
         console.error('Ein unerwarteter Fehler ist aufgetreten:', error);
         res.status(500).send('Ein schwerwiegender Fehler ist aufgetreten.');
     }
+});
+
+// ----------------------------------------------------------------------------------
+// Original-Route für den ICS-Download (/)
+// ----------------------------------------------------------------------------------
+app.get('/', async (req, res) => {
+    try {
+        const { server, school, username, password, subjectId } = req.query;
+        if (!server && !school && !username && !password) {
+            return res.redirect('https://github.com/tschuerti/icsuntis');
+        }
+        if (!server || !school || !username || !password) {
+            return res.status(400).send('Missing connection data');
+        }
+        const untis = new WebUntis(school, username, password, server);
+        await untis.login();
+        const startDate = new Date();
+        startDate.setMonth(startDate.getMonth() - 2);
+        const endDate = new Date();
+        endDate.setMonth(endDate.getMonth() + 2);
+        let timetable;
+        if (subjectId) {
+            timetable = await untis.getTimetableForRange(startDate, endDate, parseInt(subjectId, 10), 3);
+        } else {
+            timetable = await untis.getOwnTimetableForRange(startDate, endDate);
+        }
+        const events = timetable
+            .filter(lesson => lesson.code !== 'cancelled')
+            .map(lesson => {
+                const dateStr = lesson.date.toString();
+                const year = parseInt(dateStr.slice(0, 4));
+                const month = parseInt(dateStr.slice(4, 6));
+                const day = parseInt(dateStr.slice(6, 8));
+                const startHour = Math.floor(lesson.startTime / 100);
+                const startMinute = lesson.startTime % 100;
+                const endHour = Math.floor(lesson.endTime / 100);
+                const endMinute = lesson.endTime % 100;
+                return {
+                    start: [year, month, day, startHour, startMinute],
+                    end: [year, month, day, endHour, endMinute],
+                    title: lesson.su?.map(s => s.longname).join(', ') ?? 'Stunde',
+                    location: lesson.ro?.map(r => r.name).join(', ') ?? '',
+                    description: `Lehrer: ${lesson.te?.map(t => t.longname).join(', ') ?? ''}`,
+                };
+            });
+        createEvents(events, (error, value) => {
+            if (error) { res.status(500).send('Error during calendar creation.'); return; }
+            res.setHeader('Content-Disposition', 'attachment; filename="timetable.ics"');
+            res.setHeader('Content-Type', 'text/calendar');
+            res.send(value);
+        });
+    } catch (error) {
+        console.error('Error:', error);
+        res.status(500).send('Error when retrieving the timetable.');
+    }
+});
+
+// --- 3. Server starten ---
+app.listen(port, () => {
+    console.log(`ICSUntis Server running on http://localhost:${port}`);
+    console.log(`Stundenplan-Ansicht: http://localhost:${port}/view?server=...&school=...&username=...&password=...`);
 });

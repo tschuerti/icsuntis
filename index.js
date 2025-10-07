@@ -2,32 +2,27 @@ import express from 'express';
 import { createEvents } from 'ics';
 import { WebUntis } from 'webuntis';
 
-// --- HINWEIS: dotenv-Import und Konfiguration wurden entfernt ---
-// Das Skript erwartet nun, dass die Umgebungsvariablen
-// bereits vor dem Start gesetzt wurden.
-
-// Lese Zugangsdaten und Konfiguration aus der Umgebung
+// Lese Konfiguration aus der Umgebung
 const { 
     UNTIS_SERVER, 
     UNTIS_SCHOOL, 
     UNTIS_USERNAME, 
     UNTIS_PASSWORD,
-    UNTIS_SUBJECT_IDS 
+    UNTIS_SUBJECT_IDS,
+    PORT // NEU: Port wird aus .env gelesen
 } = process.env;
 
-// Überprüfe, ob alle notwendigen Umgebungsvariablen gesetzt sind
+// Überprüfe die Konfiguration
 if (!UNTIS_SERVER || !UNTIS_SCHOOL || !UNTIS_USERNAME || !UNTIS_PASSWORD || !UNTIS_SUBJECT_IDS) {
-    console.error('FEHLER: Es fehlen wichtige Umgebungsvariablen.');
-    console.error('Stelle sicher, dass die Variablen über die Kommandozeile, Docker oder ein Start-Skript geladen werden.');
+    console.error('FEHLER: Es fehlen wichtige Umgebungsvariablen in der .env-Datei.');
     process.exit(1);
 }
 
-// Konvertiere die komma-getrennte Liste der IDs in ein Array von Zahlen
 const subjectIds = UNTIS_SUBJECT_IDS.split(',').map(id => parseInt(id.trim(), 10));
 
 // --- 1. Grund-Setup der Anwendung ---
 const app = express();
-const port = 3979;
+const port = PORT || 3979; // Verwende den Port aus .env oder den Standardwert 3979
 
 // --- 2. Hilfsfunktionen ---
 const formatTime = (time) => {
@@ -35,34 +30,63 @@ const formatTime = (time) => {
     return `${timeStr.slice(0, 2)}:${timeStr.slice(2, 4)}`;
 };
 
-const getDayName = (date) => {
-    return date.toLocaleString('de-DE', { weekday: 'long' });
-};
+const getDayName = (date) => date.toLocaleString('de-DE', { weekday: 'long' });
 
-const formatDateForTitle = (date) => {
-    return date.toLocaleDateString('de-DE', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-    });
-};
+const formatDateForTitle = (date) => date.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
-// Funktion zum Erstellen einer WebUntis-Instanz und zum Einloggen
 const createAndLoginUntis = async () => {
     const untis = new WebUntis(UNTIS_SCHOOL, UNTIS_USERNAME, UNTIS_PASSWORD, UNTIS_SERVER);
     await untis.login();
     return untis;
 };
 
-
 // ----------------------------------------------------------------------------------
-// Route zur Anzeige des Stundenplans in HTML (/view)
+// NEU: Route für den ICS-Download (/download)
 // ----------------------------------------------------------------------------------
-app.get('/view', async (req, res) => {
+app.get('/download', async (req, res) => {
     try {
         const untis = await createAndLoginUntis();
-        console.log('Login für /view erfolgreich.');
+        const startDate = new Date();
+        startDate.setMonth(startDate.getMonth() - 2);
+        const endDate = new Date();
+        endDate.setMonth(endDate.getMonth() + 2);
+        
+        const timetable = await untis.getOwnTimetableForRange(startDate, endDate);
 
+        const events = timetable
+            .filter(lesson => lesson.code !== 'cancelled')
+            .map(lesson => {
+                const dateStr = lesson.date.toString();
+                const year = parseInt(dateStr.slice(0, 4)), month = parseInt(dateStr.slice(4, 6)), day = parseInt(dateStr.slice(6, 8));
+                const startHour = Math.floor(lesson.startTime / 100), startMinute = lesson.startTime % 100;
+                const endHour = Math.floor(lesson.endTime / 100), endMinute = lesson.endTime % 100;
+                return {
+                    start: [year, month, day, startHour, startMinute],
+                    end: [year, month, day, endHour, endMinute],
+                    title: lesson.su?.map(s => s.longname).join(', ') ?? 'Stunde',
+                    location: lesson.ro?.map(r => r.name).join(', ') ?? '',
+                    description: `Lehrer: ${lesson.te?.map(t => t.name).join(', ') ?? ''}`,
+                };
+            });
+            
+        createEvents(events, (error, value) => {
+            if (error) { res.status(500).send('Fehler bei der Kalendererstellung.'); return; }
+            res.setHeader('Content-Disposition', 'attachment; filename="stundenplan.ics"');
+            res.setHeader('Content-Type', 'text/calendar');
+            res.send(value);
+        });
+    } catch (error) {
+        console.error('Fehler:', error);
+        res.status(500).send('Fehler beim Abrufen des Stundenplans.');
+    }
+});
+
+// ----------------------------------------------------------------------------------
+// NEU: Hauptroute (/) zeigt jetzt den HTML-Stundenplan an
+// ----------------------------------------------------------------------------------
+app.get('/', async (req, res) => {
+    try {
+        const untis = await createAndLoginUntis();
         const weekOffset = parseInt(req.query.weekOffset || '0', 10);
         const today = new Date();
         today.setDate(today.getDate() + (weekOffset * 7));
@@ -74,8 +98,6 @@ app.get('/view', async (req, res) => {
         const saturday = new Date(monday);
         saturday.setDate(monday.getDate() + 5);
 
-        console.log(`Rufe Stundenpläne für den Zeitraum ${monday.toISOString().split('T')[0]} bis ${saturday.toISOString().split('T')[0]} ab...`);
-
         const promises = subjectIds.map(id => untis.getTimetableForRange(monday, saturday, id, 3));
         const results = await Promise.allSettled(promises);
 
@@ -83,18 +105,12 @@ app.get('/view', async (req, res) => {
         results.forEach(result => {
             if (result.status === 'fulfilled' && result.value.length > 0) {
                 allLessons.push(...result.value);
-            } else if (result.status === 'rejected') {
-                console.warn(`Ein Stundenplan konnte nicht geladen werden:`, result.reason.message);
             }
         });
 
         allLessons.sort((a, b) => a.startTime - b.startTime);
-        console.log(`Insgesamt ${allLessons.length} Stunden in dieser Woche gefunden und verarbeitet.`);
         
-        const schedule = {
-            Montag: [], Dienstag: [], Mittwoch: [], Donnerstag: [], Freitag: [], Samstag: []
-        };
-
+        const schedule = { Montag: [], Dienstag: [], Mittwoch: [], Donnerstag: [], Freitag: [], Samstag: [] };
         for (const lesson of allLessons) {
             if (lesson.code === 'cancelled') continue;
             const lessonDate = WebUntis.convertUntisDate(lesson.date.toString());
@@ -103,31 +119,32 @@ app.get('/view', async (req, res) => {
                 schedule[dayName].push({
                     start: formatTime(lesson.startTime),
                     end: formatTime(lesson.endTime),
-                    subject: lesson.su?.map(s => s.longname).join(', ') ?? 'Unbekanntes Fach',
+                    subject: lesson.su?.map(s => s.longname).join(', ') ?? 'Fach',
                     teacher: lesson.te?.map(t => t.name).join(', ') ?? 'N/A',
-                    room:    lesson.ro?.map(r => r.name).join(', ') ?? 'N/A',
+                    room: lesson.ro?.map(r => r.name).join(', ') ?? 'N/A',
                 });
             }
         }
         
-        const prevLink = `/view?weekOffset=${weekOffset - 1}`;
-        const currentLink = `/view?weekOffset=0`;
-        const nextLink = `/view?weekOffset=${weekOffset + 1}`;
+        const prevLink = `/?weekOffset=${weekOffset - 1}`;
+        const currentLink = `/?weekOffset=0`;
+        const nextLink = `/?weekOffset=${weekOffset + 1}`;
 
-        // Der HTML-Teil bleibt im Grunde gleich, aber die Links sind einfacher
         let html = `
             <!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Stundenplan</title>
             <style>
                 body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: #f4f4f9; color: #333; margin: 0; padding: 15px; }
                 h1 { text-align: center; color: #4a4a4a; margin-bottom: 5px; } 
                 .date-range { text-align: center; color: #666; font-size: 1.2em; margin-top: 0; margin-bottom: 20px; }
-                .navigation { display: flex; justify-content: center; gap: 10px; margin-bottom: 25px; flex-wrap: wrap; }
+                .navigation { display: flex; justify-content: center; align-items: center; gap: 10px; margin-bottom: 25px; flex-wrap: wrap; }
                 .nav-button { display: inline-block; padding: 8px 16px; background-color: #007bff; color: white; text-decoration: none; border-radius: 5px; font-weight: bold; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: background-color 0.2s; }
+                .nav-button.download { background-color: #28a745; }
                 .nav-button:hover { background-color: #0056b3; }
+                .nav-button.download:hover { background-color: #218838; }
                 .timetable { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
                 .day-column { flex: 1 1 220px; min-width: 220px; background-color: #fff; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); padding: 10px; }
                 .day-column h2 { font-size: 1.2em; text-align: center; color: #0056b3; border-bottom: 2px solid #e0e0e0; padding-bottom: 8px; margin-top: 0; margin-bottom: 12px; }
-                .lesson { border: 1px solid #ddd; border-left: 5px solid #007bff; border-radius: 5px; padding: 8px; margin-bottom: 8px; background-color: #f9f9f9; font-size: 0.95em; }
+                .lesson { border-left: 5px solid #007bff; padding: 8px; margin-bottom: 8px; background-color: #f9f9f9; font-size: 0.95em; }
                 .lesson strong { font-size: 1.05em; color: #333; } 
                 .lesson em { color: #0056b3; font-style: normal; font-weight: bold; }
                 .lesson span { color: #555; display: block; font-size: 0.9em; margin-top: 4px; }
@@ -138,6 +155,7 @@ app.get('/view', async (req, res) => {
                 <a href="${prevLink}" class="nav-button">⬅️ Letzte Woche</a>
                 <a href="${currentLink}" class="nav-button">Aktuelle Woche</a>
                 <a href="${nextLink}" class="nav-button">Nächste Woche ➡️</a>
+                <a href="/download" class="nav-button download">ICS-Kalender 📅</a>
             </div>
             <div class="timetable">
         `;
@@ -157,58 +175,15 @@ app.get('/view', async (req, res) => {
         res.send(html);
 
     } catch (error) {
-        console.error('Ein unerwarteter Fehler ist aufgetreten:', error);
+        console.error('Fehler:', error);
         res.status(500).send('Ein schwerwiegender Fehler ist aufgetreten.');
-    }
-});
-
-
-// ----------------------------------------------------------------------------------
-// Original-Route für den ICS-Download (/) - jetzt auch ohne Login-Parameter
-// ----------------------------------------------------------------------------------
-app.get('/', async (req, res) => {
-    try {
-        const untis = await createAndLoginUntis();
-        const startDate = new Date();
-        startDate.setMonth(startDate.getMonth() - 2);
-        const endDate = new Date();
-        endDate.setMonth(endDate.getMonth() + 2);
-        
-        // Nutzt den eigenen Stundenplan des eingeloggten Nutzers
-        const timetable = await untis.getOwnTimetableForRange(startDate, endDate);
-
-        const events = timetable
-            .filter(lesson => lesson.code !== 'cancelled')
-            .map(lesson => {
-                const dateStr = lesson.date.toString();
-                const year = parseInt(dateStr.slice(0, 4)); const month = parseInt(dateStr.slice(4, 6)); const day = parseInt(dateStr.slice(6, 8));
-                const startHour = Math.floor(lesson.startTime / 100); const startMinute = lesson.startTime % 100;
-                const endHour = Math.floor(lesson.endTime / 100); const endMinute = lesson.endTime % 100;
-                return {
-                    start: [year, month, day, startHour, startMinute],
-                    end: [year, month, day, endHour, endMinute],
-                    title: lesson.su?.map(s => s.longname).join(', ') ?? 'Stunde',
-                    location: lesson.ro?.map(r => r.name).join(', ') ?? '',
-                    description: `Lehrer: ${lesson.te?.map(t => t.name).join(', ') ?? ''}`,
-                };
-            });
-            
-        createEvents(events, (error, value) => {
-            if (error) { res.status(500).send('Error during calendar creation.'); return; }
-            res.setHeader('Content-Disposition', 'attachment; filename="timetable.ics"');
-            res.setHeader('Content-Type', 'text/calendar');
-            res.send(value);
-        });
-    } catch (error) {
-        console.error('Error:', error);
-        res.status(500).send('Error when retrieving the timetable.');
     }
 });
 
 
 // --- 3. Server starten ---
 app.listen(port, () => {
-    console.log(`ICSUntis Server running on http://localhost:${port}`);
-    console.log(`Stundenplan-Ansicht: http://localhost:${port}/view`);
-    console.log(`ICS-Download: http://localhost:${port}/`);
+    console.log(`🚀 Server läuft!`);
+    console.log(`Stundenplan-Ansicht: http://localhost:${port}`);
+    console.log(`ICS-Download: http://localhost:${port}/download`);
 });

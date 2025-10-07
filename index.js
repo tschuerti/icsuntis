@@ -5,16 +5,27 @@ import { WebUntis } from 'webuntis';
 const app = express();
 const port = 3979;
 
+// Konstante für den 'subject'-Typ in der WebUntis API
+const PERSON_TYPE_SUBJECT = 3; 
+
 app.get('/', async (req, res) => {
     try {
-        const { server, school, username, password } = req.query;
-        
-        if (!server & !school & !username & !password) {
+        const { server, school, username, password, subjectId } = req.query;
+
+        // Zusätzliche Überprüfung für die subjectId
+        if (!server && !school && !username && !password && !subjectId) {
             return res.redirect('https://github.com/tschuerti/icsuntis');
         }
 
         if (!server || !school || !username || !password) {
             return res.status(400).send('Missing connection data: Please enter server, school, username and password.');
+        }
+
+        // Neue Überprüfung für die Fach-ID
+        if (!subjectId) {
+            // Wenn keine subjectId angegeben ist, könnte man standardmäßig den eigenen Stundenplan laden (wie zuvor)
+            // oder eine Fehlermeldung senden. Hier: Fehlermeldung, um die neue Funktionalität zu erzwingen.
+            return res.status(400).send('Missing parameter: Please enter a subjectId for the timetable.');
         }
 
         const untis = new WebUntis(school, username, password, server);
@@ -25,8 +36,16 @@ app.get('/', async (req, res) => {
         const endDate = new Date();
         endDate.setMonth(endDate.getMonth() + 2);
 
-        const timetable = await untis.getOwnTimetableForRange(startDate, endDate);
+        // --- HIER IST DIE WESENTLICHE ÄNDERUNG ---
+        // Verwende getTimetable für ein spezifisches Fach (personType: 3) und die übergebene ID
+        const timetable = await untis.getTimetable(
+            PERSON_TYPE_SUBJECT, 
+            parseInt(subjectId), 
+            startDate, 
+            endDate
+        );
 
+        // Der Rest des Codes bleibt für die ICS-Erstellung gleich
         const events = timetable
             .filter(lesson => lesson.code !== 'cancelled')
             .map(lesson => {
@@ -87,7 +106,7 @@ app.get('/', async (req, res) => {
                 return;
             }
 
-            res.setHeader('Content-Disposition', 'attachment; filename="timetable.ics"');
+            res.setHeader('Content-Disposition', `attachment; filename="timetable_${subjectId}.ics"`);
             res.setHeader('Content-Type', 'text/calendar');
             res.send(value);
         });

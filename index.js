@@ -6,9 +6,18 @@ const app = express();
 const port = 3979;
 const PERSON_TYPE_SUBJECT = 3; 
 
+// Hilfsfunktion zur Formatierung des Datums als YYYYMMDD Zahl
+// Diese Funktion wird benötigt, um die interne fehlerhafte Konvertierung zu umgehen.
+const formatDateToUntisNumber = (date) => {
+    const year = date.getFullYear();
+    // Monate sind 0-basiert, daher +1. .padStart(2, '0') stellt sicher, dass z.B. 1 zu "01" wird.
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return parseInt(`${year}${month}${day}`);
+};
+
 app.get('/', async (req, res) => {
     try {
-        // Hinzufügen von 'debug' zur Abfrage
         const { server, school, username, password, subjectId, debug } = req.query;
 
         if (!server || !school || !username || !password || !subjectId) {
@@ -19,32 +28,33 @@ app.get('/', async (req, res) => {
         await untis.login();
 
         // Datumserstellung (als ECHTE Date-Objekte)
-        const startDate = new Date();
-        startDate.setMonth(startDate.getMonth() - 2);
-        const endDate = new Date();
-        endDate.setMonth(endDate.getMonth() + 2);
-        
+        const startDateObj = new Date();
+        startDateObj.setMonth(startDateObj.getMonth() - 2);
+        const endDateObj = new Date();
+        endDateObj.setMonth(endDateObj.getMonth() + 2);
+
         // ************************************************************
-        // KORREKTUR: Umstellung auf untis.getTimetableForRange()
-        //            Diese Methode erwartet ECHTE Date-Objekte an dritter 
-        //            und vierter Stelle.
+        // KORREKTUR: Datums-Objekte in YYYYMMDD-Zahlen umwandeln, um 
+        //            die fehlerhafte interne Logik zu umgehen.
         // ************************************************************
+        const startDateUntisNumber = formatDateToUntisNumber(startDateObj);
+        const endDateUntisNumber = formatDateToUntisNumber(endDateObj);
         
         const timetable = await untis.getTimetableForRange(
-            parseInt(subjectId),       // 1. Argument: Die ID (number)
-            PERSON_TYPE_SUBJECT,       // 2. Argument: Der Typ (number: 3 für Subject)
-            startDate,                 // 3. Argument: Startdatum (Date-Objekt)
-            endDate                    // 4. Argument: Enddatum (Date-Objekt)
+            parseInt(subjectId),       // 1. Argument: ID (number)
+            PERSON_TYPE_SUBJECT,       // 2. Argument: Typ (number: 3 für Subject)
+            startDateUntisNumber,      // 3. Argument: Startdatum (number YYYYMMDD)
+            endDateUntisNumber         // 4. Argument: Enddatum (number YYYYMMDD)
         );
 
-        // Debug-Funktionalität
+        // Debug-Funktionalität (Unverändert)
         if (debug === 'true') {
             res.setHeader('Content-Disposition', `attachment; filename="timetable_subject_${subjectId}_raw.json"`);
             res.setHeader('Content-Type', 'application/json');
             return res.send(JSON.stringify(timetable, null, 2));
         }
 
-        // Rest des Codes (unverändert) zur ICS-Erstellung
+        // Rest des Codes zur ICS-Erstellung (Unverändert)
         const events = timetable
             .filter(lesson => lesson.code !== 'cancelled')
             .map(lesson => {
@@ -84,9 +94,9 @@ app.get('/', async (req, res) => {
                 currentEvent.title === nextEvent.title &&
                 currentEvent.location === nextEvent.location &&
                 currentEvent.description === nextEvent.description &&
-                currentEvent.start[0] === nextEvent.start[0] && // Same year
-                currentEvent.start[1] === nextEvent.start[1] && // Same month
-                currentEvent.start[2] === nextEvent.start[2] // Same day
+                currentEvent.start[0] === nextEvent.start[0] && 
+                currentEvent.start[1] === nextEvent.start[1] && 
+                currentEvent.start[2] === nextEvent.start[2] 
             ) {
                 mergedEvents.push({
                     ...currentEvent,

@@ -6,8 +6,15 @@ const app = express();
 const port = 3979;
 const PERSON_TYPE_SUBJECT = 3; 
 
-// Die Hilfsfunktion formatDateToUntis wird entfernt, da die Bibliothek
-// echte Date-Objekte erwartet!
+// Hilfsfunktion zur Formatierung des Datums als YYYYMMDD String
+// (Wieder nötig, da das Datum jetzt als String-Property im entity-Objekt erwartet wird)
+const formatDateToUntis = (date) => {
+    const year = date.getFullYear();
+    // Monate sind 0-basiert, daher +1. Mit .padStart(2, '0') wird 1 zu "01".
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return parseInt(`${year}${month}${day}`); // WebUntis erwartet oft eine Zahl
+};
 
 app.get('/', async (req, res) => {
     try {
@@ -20,32 +27,35 @@ app.get('/', async (req, res) => {
         const untis = new WebUntis(school, username, password, server);
         await untis.login();
 
-        // Datumserstellung (als Date-Objekte)
-        const startDate = new Date();
-        startDate.setMonth(startDate.getMonth() - 2);
-        const endDate = new Date();
-        endDate.setMonth(endDate.getMonth() + 2);
+        // 1. Datumserstellung (als Date-Objekte für die Berechnung)
+        const startDateObj = new Date();
+        startDateObj.setMonth(startDateObj.getMonth() - 2);
+        const endDateObj = new Date();
+        endDateObj.setMonth(endDateObj.getMonth() + 2);
+
+        // 2. Formatierung der Daten in das YYYYMMDD-Zahlenformat für WebUntis
+        const startDateUntis = formatDateToUntis(startDateObj);
+        const endDateUntis = formatDateToUntis(endDateObj);
 
         // **********************************************
-        // KORREKTUR: ECHTE Date-Objekte werden direkt übergeben
+        // KORREKTUR: Datums-Parameter in das entity-Objekt verschieben
         // **********************************************
         
         const entity = {
             id: parseInt(subjectId),
-            type: PERSON_TYPE_SUBJECT 
+            type: PERSON_TYPE_SUBJECT,
+            // Hinzufügen der Datums-Strings/Zahlen direkt in das Entity-Objekt
+            startDate: startDateUntis,
+            endDate: endDateUntis
         };
 
-        const timetable = await untis.getTimetableFor(
-            entity, 
-            startDate, // Übergabe des echten Date-Objekts
-            endDate    // Übergabe des echten Date-Objekts
-        );
-
-        // Der Rest des Codes für die ICS-Erstellung
+        // Die getTimetableFor-Methode wird jetzt nur mit dem entity-Objekt aufgerufen
+        const timetable = await untis.getTimetableFor(entity); // Nur ein Argument!
+        
+        // Der Rest des Codes für die ICS-Erstellung bleibt unverändert.
         const events = timetable
             .filter(lesson => lesson.code !== 'cancelled')
             .map(lesson => {
-                // Hier wird die Datumszahl aus der WebUntis-Antwort korrekt in ein Datum zerlegt
                 const dateStr = lesson.date.toString();
                 const year = parseInt(dateStr.slice(0, 4));
                 const month = parseInt(dateStr.slice(4, 6));

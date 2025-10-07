@@ -5,75 +5,39 @@ import { WebUntis } from 'webuntis';
 const app = express();
 const port = 3979;
 
-// Wir verwenden den Person-Typ 1 (Klasse) oder 5 (Student) als Workaround, 
-// da diese intern möglicherweise anders gehandhabt werden.
-// Da wir ein Fach abfragen, lassen wir den Typ für das Fach (3) unverändert.
-const PERSON_TYPE_SUBJECT = 3; 
-
-// Hilfsfunktion zur Formatierung des Datums als YYYYMMDD Zahl
-const formatDateToUntisNumber = (date) => {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return parseInt(`${year}${month}${day}`);
-};
-
 app.get('/', async (req, res) => {
     try {
-        const { server, school, username, password, subjectId, debug } = req.query;
+        // Lese Verbindungsdaten und die optionale 'subjectId' aus der Anfrage
+        const { server, school, username, password, subjectId } = req.query;
+        
+        if (!server && !school && !username && !password) {
+            return res.redirect('https://github.com/tschuerti/icsuntis');
+        }
 
-        if (!server || !school || !username || !password || !subjectId) {
-            return res.status(400).send('Missing connection data (server, school, username, password) or missing subjectId.');
+        if (!server || !school || !username || !password) {
+            return res.status(400).send('Missing connection data: Please enter server, school, username and password.');
         }
 
         const untis = new WebUntis(school, username, password, server);
-        await untis.login(); 
+        await untis.login();
 
-        const startDateObj = new Date();
-        startDateObj.setMonth(startDateObj.getMonth() - 2);
-        const endDateObj = new Date();
-        endDateObj.setMonth(endDateObj.getMonth() + 2);
+        const startDate = new Date();
+        startDate.setMonth(startDate.getMonth() - 2);
+        const endDate = new Date();
+        endDate.setMonth(endDate.getMonth() + 2);
 
-        const startDateUntisNumber = formatDateToUntisNumber(startDateObj);
-        const endDateUntisNumber = formatDateToUntisNumber(endDateObj);
-        
-        // *******************************************************************
-        // WORKAROUND: Verwenden der getTimetableForRange-Methode, aber 
-        //             die Argumente könnten in Ihrer Version in der Reihenfolge vertauscht sein
-        //             oder einen String erwarten. Wir probieren die umgekehrte Reihenfolge,
-        //             da wir Zahlen verwenden.
-        // *******************************************************************
-        
         let timetable;
-        try {
-             timetable = await untis.getTimetableForRange(
-                parseInt(subjectId),       
-                PERSON_TYPE_SUBJECT,       
-                startDateUntisNumber,      
-                endDateUntisNumber         
-            );
-        } catch (e) {
-             // Wenn der Fehler weiterhin auftritt, versuchen wir die umgekehrte Reihenfolge (Workaround)
-             // Dies ist nur ein Versuch, um die fehlerhafte Konvertierung in Ihrer Version zu vermeiden.
-             timetable = await untis.getTimetableForRange(
-                PERSON_TYPE_SUBJECT,        // Vertauscht
-                parseInt(subjectId),        // Vertauscht
-                startDateUntisNumber,      
-                endDateUntisNumber         
-            );
+        
+        // NEU: Prüfe, ob eine subjectId übergeben wurde
+        if (subjectId) {
+            // Lade den Stundenplan für das spezifische Fach (Element-Typ 3 für Fach/Kurs)
+            const ELEMENT_TYPE_SUBJECT = 3;
+            timetable = await untis.getTimetableForRange(startDate, endDate, parseInt(subjectId, 10), ELEMENT_TYPE_SUBJECT);
+        } else {
+            // Lade den eigenen Stundenplan, wenn keine subjectId angegeben ist (bisheriges Verhalten)
+            timetable = await untis.getOwnTimetableForRange(startDate, endDate);
         }
 
-        // ************************************************************
-        // DEBUG-FUNKTIONALITÄT: Gibt das API-Ergebnis zurück
-        // ************************************************************
-        if (debug === 'true') {
-            res.setHeader('Content-Disposition', `attachment; filename="timetable_subject_${subjectId}_raw.json"`);
-            res.setHeader('Content-Type', 'application/json');
-            return res.send(JSON.stringify(timetable, null, 2));
-        }
-        // ************************************************************
-
-        // Rest des Codes zur ICS-Erstellung
         const events = timetable
             .filter(lesson => lesson.code !== 'cancelled')
             .map(lesson => {
@@ -113,15 +77,15 @@ app.get('/', async (req, res) => {
                 currentEvent.title === nextEvent.title &&
                 currentEvent.location === nextEvent.location &&
                 currentEvent.description === nextEvent.description &&
-                currentEvent.start[0] === nextEvent.start[0] && 
-                currentEvent.start[1] === nextEvent.start[1] && 
-                currentEvent.start[2] === nextEvent.start[2] 
+                currentEvent.start[0] === nextEvent.start[0] && // Same year
+                currentEvent.start[1] === nextEvent.start[1] && // Same month
+                currentEvent.start[2] === nextEvent.start[2] // Same day
             ) {
                 mergedEvents.push({
                     ...currentEvent,
                     end: nextEvent.end
                 });
-                i++; 
+                i++; // Skip the next event
             } else {
                 mergedEvents.push(currentEvent);
             }
@@ -134,13 +98,13 @@ app.get('/', async (req, res) => {
                 return;
             }
 
-            res.setHeader('Content-Disposition', `attachment; filename="timetable_subject_${subjectId}.ics"`);
+            res.setHeader('Content-Disposition', 'attachment; filename="timetable.ics"');
             res.setHeader('Content-Type', 'text/calendar');
             res.send(value);
         });
     } catch (error) {
         console.error('Error when retrieving the timetable:', error);
-        res.status(500).send(`Final Error. Bitte versuchen Sie, die WebUntis-Bibliothek zu aktualisieren: ${error.message}.`);
+        res.status(500).send('Error when retrieving the timetable.');
     }
 });
 

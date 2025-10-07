@@ -9,7 +9,7 @@ const {
     UNTIS_USERNAME, 
     UNTIS_PASSWORD,
     UNTIS_SUBJECT_IDS,
-    PORT // NEU: Port wird aus .env gelesen
+    PORT
 } = process.env;
 
 // Überprüfe die Konfiguration
@@ -22,7 +22,7 @@ const subjectIds = UNTIS_SUBJECT_IDS.split(',').map(id => parseInt(id.trim(), 10
 
 // --- 1. Grund-Setup der Anwendung ---
 const app = express();
-const port = PORT || 3979; // Verwende den Port aus .env oder den Standardwert 3979
+const port = PORT || 3979;
 
 // --- 2. Hilfsfunktionen ---
 const formatTime = (time) => {
@@ -30,9 +30,17 @@ const formatTime = (time) => {
     return `${timeStr.slice(0, 2)}:${timeStr.slice(2, 4)}`;
 };
 
-const getDayName = (date) => date.toLocaleString('de-DE', { weekday: 'long' });
+const getDayName = (date) => {
+    return date.toLocaleString('de-DE', { weekday: 'long' });
+};
 
-const formatDateForTitle = (date) => date.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const formatDateForTitle = (date) => {
+    return date.toLocaleDateString('de-DE', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+    });
+};
 
 const createAndLoginUntis = async () => {
     const untis = new WebUntis(UNTIS_SCHOOL, UNTIS_USERNAME, UNTIS_PASSWORD, UNTIS_SERVER);
@@ -41,19 +49,34 @@ const createAndLoginUntis = async () => {
 };
 
 // ----------------------------------------------------------------------------------
-// NEU: Route für den ICS-Download (/download)
+// Route für den ICS-Download (/download) - Modulweise für den gesamten Zeitraum
 // ----------------------------------------------------------------------------------
 app.get('/download', async (req, res) => {
     try {
         const untis = await createAndLoginUntis();
+        
+        // Definiere den langen Zeitraum (2 Monate zurück, 2 Monate vor)
         const startDate = new Date();
         startDate.setMonth(startDate.getMonth() - 2);
         const endDate = new Date();
         endDate.setMonth(endDate.getMonth() + 2);
-        
-        const timetable = await untis.getOwnTimetableForRange(startDate, endDate);
 
-        const events = timetable
+        console.log(`Starte ICS-Export für den Zeitraum ${startDate.toISOString().split('T')[0]} bis ${endDate.toISOString().split('T')[0]}...`);
+
+        // Hole die Stundenpläne für JEDE Fach-ID
+        const promises = subjectIds.map(id => untis.getTimetableForRange(startDate, endDate, id, 3));
+        const results = await Promise.allSettled(promises);
+
+        const allLessons = [];
+        results.forEach(result => {
+            if (result.status === 'fulfilled' && result.value.length > 0) {
+                allLessons.push(...result.value);
+            }
+        });
+
+        console.log(`Insgesamt ${allLessons.length} Termine für den ICS-Export gefunden.`);
+
+        const events = allLessons
             .filter(lesson => lesson.code !== 'cancelled')
             .map(lesson => {
                 const dateStr = lesson.date.toString();
@@ -82,7 +105,7 @@ app.get('/download', async (req, res) => {
 });
 
 // ----------------------------------------------------------------------------------
-// NEU: Hauptroute (/) zeigt jetzt den HTML-Stundenplan an
+// Hauptroute (/) zeigt jetzt den HTML-Stundenplan an
 // ----------------------------------------------------------------------------------
 app.get('/', async (req, res) => {
     try {
@@ -179,7 +202,6 @@ app.get('/', async (req, res) => {
         res.status(500).send('Ein schwerwiegender Fehler ist aufgetreten.');
     }
 });
-
 
 // --- 3. Server starten ---
 app.listen(port, () => {

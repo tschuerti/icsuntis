@@ -5,14 +5,14 @@ import { WebUntis } from 'webuntis';
 const app = express();
 const port = 3979;
 
-// Konstante für den 'subject'-Typ in der WebUntis API
+// Konstante für den 'subject'-Typ in der WebUntis API ist 3
 const PERSON_TYPE_SUBJECT = 3; 
 
 app.get('/', async (req, res) => {
     try {
         const { server, school, username, password, subjectId } = req.query;
 
-        // Zusätzliche Überprüfung für die subjectId
+        // 1. Überprüfung der Authentifizierungsdaten
         if (!server && !school && !username && !password && !subjectId) {
             return res.redirect('https://github.com/tschuerti/icsuntis');
         }
@@ -21,10 +21,8 @@ app.get('/', async (req, res) => {
             return res.status(400).send('Missing connection data: Please enter server, school, username and password.');
         }
 
-        // Neue Überprüfung für die Fach-ID
+        // 2. Überprüfung der Fach-ID
         if (!subjectId) {
-            // Wenn keine subjectId angegeben ist, könnte man standardmäßig den eigenen Stundenplan laden (wie zuvor)
-            // oder eine Fehlermeldung senden. Hier: Fehlermeldung, um die neue Funktionalität zu erzwingen.
             return res.status(400).send('Missing parameter: Please enter a subjectId for the timetable.');
         }
 
@@ -35,17 +33,24 @@ app.get('/', async (req, res) => {
         startDate.setMonth(startDate.getMonth() - 2);
         const endDate = new Date();
         endDate.setMonth(endDate.getMonth() + 2);
+        
+        // **********************************************
+        // KORREKTUR: Verwende untis.getTimetableFor()
+        // **********************************************
+        
+        // Die getTimetableFor-Methode benötigt ein Objekt als Parameter
+        const entity = {
+            id: parseInt(subjectId),
+            type: PERSON_TYPE_SUBJECT 
+        };
 
-        // --- HIER IST DIE WESENTLICHE ÄNDERUNG ---
-        // Verwende getTimetable für ein spezifisches Fach (personType: 3) und die übergebene ID
-        const timetable = await untis.getTimetable(
-            PERSON_TYPE_SUBJECT, 
-            parseInt(subjectId), 
+        const timetable = await untis.getTimetableFor(
+            entity, 
             startDate, 
             endDate
         );
 
-        // Der Rest des Codes bleibt für die ICS-Erstellung gleich
+        // Der Rest des Codes für die ICS-Erstellung
         const events = timetable
             .filter(lesson => lesson.code !== 'cancelled')
             .map(lesson => {
@@ -106,7 +111,7 @@ app.get('/', async (req, res) => {
                 return;
             }
 
-            res.setHeader('Content-Disposition', `attachment; filename="timetable_${subjectId}.ics"`);
+            res.setHeader('Content-Disposition', `attachment; filename="timetable_subject_${subjectId}.ics"`);
             res.setHeader('Content-Type', 'text/calendar');
             res.send(value);
         });

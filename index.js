@@ -1,10 +1,10 @@
 import express from 'express';
 import { createEvents } from 'ics';
 import { WebUntis } from 'webuntis';
-import dotenv from 'dotenv';
 
-// --- 0. Lade Konfiguration aus .env Datei ---
-dotenv.config();
+// --- HINWEIS: dotenv-Import und Konfiguration wurden entfernt ---
+// Das Skript erwartet nun, dass die Umgebungsvariablen
+// bereits vor dem Start gesetzt wurden.
 
 // Lese Zugangsdaten und Konfiguration aus der Umgebung
 const { 
@@ -17,9 +17,9 @@ const {
 
 // Überprüfe, ob alle notwendigen Umgebungsvariablen gesetzt sind
 if (!UNTIS_SERVER || !UNTIS_SCHOOL || !UNTIS_USERNAME || !UNTIS_PASSWORD || !UNTIS_SUBJECT_IDS) {
-    console.error('FEHLER: Es fehlen wichtige Umgebungsvariablen in der .env-Datei.');
-    console.error('Bitte stelle sicher, dass UNTIS_SERVER, UNTIS_SCHOOL, UNTIS_USERNAME, UNTIS_PASSWORD und UNTIS_SUBJECT_IDS gesetzt sind.');
-    process.exit(1); // Beendet den Prozess, wenn die Konfiguration fehlt
+    console.error('FEHLER: Es fehlen wichtige Umgebungsvariablen.');
+    console.error('Stelle sicher, dass die Variablen über die Kommandozeile, Docker oder ein Start-Skript geladen werden.');
+    process.exit(1);
 }
 
 // Konvertiere die komma-getrennte Liste der IDs in ein Array von Zahlen
